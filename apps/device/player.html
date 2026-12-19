@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>实时视频播放器（嵌套 iframe）</title>
+  <link rel="stylesheet" href="/shared/ui.css" />
+  <style>
+    body {
+      background: #020617;
+      color: #f8fafc;
+      margin: 0;
+      padding: 12px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .stream-stage {
+      position: relative;
+      flex: 1;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0f172a;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .osd-top {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      color: #e2e8f0;
+      text-shadow: 0 1px 2px #000;
+      pointer-events: none;
+    }
+    .ptz-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ptz-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .ptz-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      height: 30px;
+      padding: 0 10px;
+      cursor: pointer;
+    }
+    .ptz-btn:hover {
+      background: #334155;
+    }
+    .ptz-status {
+      font-size: 12px;
+      color: #93c5fd;
+    }
+  </style>
+</head>
+<body>
+  <div class="stream-stage">
+    <canvas id="feed" width="680" height="290"></canvas>
+    <div class="osd-top">
+      <span id="osd-cam-name">CAM-LIVE</span>
+      <span id="osd-clock"></span>
+    </div>
+  </div>
+  <div class="ptz-bar">
+    <div class="ptz-group">
+      <button type="button" class="ptz-btn" data-cmd="up">云台上移</button>
+      <button type="button" class="ptz-btn" data-cmd="down">云台下移</button>
+      <button type="button" class="ptz-btn" data-cmd="left">左转</button>
+      <button type="button" class="ptz-btn" data-cmd="right">右转</button>
+      <button type="button" class="ptz-btn" data-cmd="zoomIn">拉近变焦</button>
+      <button type="button" class="ptz-btn" style="background:#2563eb;border-color:#3b82f6;" data-cmd="snapshot">抓拍存证</button>
+    </div>
+    <div id="ptz-status" class="ptz-status" role="status">嵌套播放器就绪</div>
+  </div>
+
+  <script src="/runtime-config.js"></script>
+  <script>
+    const qs = new URLSearchParams(window.location.search)
+    const cameraId = qs.get('cameraId') || 'cam-1'
+    const camName = qs.get('name') || cameraId
+    const camStatus = qs.get('status') || 'online'
+    const resolution = qs.get('resolution') || '1920x1080'
+    const token = qs.get('token') || ''
+    const apiBase = (window.__STARSHIELD_CONFIG__ && window.__STARSHIELD_CONFIG__.apiBase) || 'http://127.0.0.1:4400'
+
+    document.getElementById('osd-cam-name').textContent = `${camName} · ${resolution} · ${camStatus === 'online' ? 'LIVE 25fps' : 'NO SIGNAL'}`
+
+    const canvas = document.getElementById('feed')
+    const ctx = canvas.getContext('2d')
+    let frame = 0
+    let panX = 0
+    let panY = 0
+
+    function draw() {
+      frame += 1
+      ctx.fillStyle = '#090f1d'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+      if (camStatus !== 'online') {
+        ctx.fillStyle = '#ef4444'
+        ctx.font = 'bold 20px sans-serif'
+        ctx.fillText('视频信号离线 · 无法拉流', 220, 150)
+      } else {
+        // Subtle surveillance grid
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)'
+        ctx.lineWidth = 1
+        for (let x = 0; x < canvas.width; x += 40) {
+          ctx.beginPath()
+          ctx.moveTo(x, 0)
+          ctx.lineTo(x, canvas.height)
+          ctx.stroke()
+        }
+        for (let y = 0; y < canvas.height; y += 40) {
+          ctx.beginPath()
+          ctx.moveTo(0, y)
+          ctx.lineTo(canvas.width, y)
+          ctx.stroke()
+        }
+        // Simulated corridor perspective & moving AI target box
+        const bx = ((frame * 2 + panX) % (canvas.width - 120)) + 40
+        const by = 110 + Math.sin(frame * 0.05) * 18 + panY
+        ctx.strokeStyle = '#22c55e'
+        ctx.lineWidth = 2
+        ctx.strokeRect(bx, by, 68, 92)
+        ctx.fillStyle = '#22c55e'
+        ctx.font = '11px monospace'
+        ctx.fillText('PERSON 0.96', bx, by - 6)
+      }
+
+      document.getElementById('osd-clock').textContent = new Date().toISOString().replace('T', ' ').slice(0, 19)
+      requestAnimationFrame(draw)
+    }
+    draw()
+
+    document.querySelectorAll('[data-cmd]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cmd = btn.dataset.cmd
+        if (cmd === 'left') panX -= 24
+        if (cmd === 'right') panX += 24
+        if (cmd === 'up') panY -= 12
+        if (cmd === 'down') panY += 12
+        const statusEl = document.getElementById('ptz-status')
+        statusEl.textContent = `发送指令 ${cmd}...`
+        try {
+          const res = await fetch(`${apiBase}/api/video-devices/${encodeURIComponent(cameraId)}/ptz`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ command: cmd }),
+          })
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.error || '控制失败')
+          statusEl.textContent =
+            cmd === 'snapshot' ? `✔ 抓拍成功 (${data.capturedAt.slice(11, 19)})` : `✔ 云台指令已执行: ${cmd}`
+        } catch (err) {
+          statusEl.textContent = `✖ ${err.message}`
+        }
+      })
+    })
+  </script>
+</body>
+</html>

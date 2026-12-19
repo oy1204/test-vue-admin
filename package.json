@@ -1,0 +1,14 @@
+{
+  "name": "starshield-micro-admin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "星盾安防综合管理平台 — 多 iframe 前端微服务架构企业级安防与园区后台（第三方独立测试靶场）",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "smoke": "node scripts/smoke-test.mjs"
+  }
+}
